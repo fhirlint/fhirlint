@@ -1,0 +1,66 @@
+name: JRE watch
+
+# Daily: is the JRE in the Docker image behind the newest Temurin release of
+# its feature version? Trivy, the image gate, does not see the JRE (a tarball
+# under /opt/java, not an apk package), and Dependabot proposes a new base
+# digest only after its 7-day cooldown, so v1.18.0 shipped a JDK that the
+# Java4Shell fix had already replaced (#742, #747). Opens an issue (or comments
+# on the open one) when the Dockerfile's pin or the published image is behind,
+# and closes it once both are current.
+
+on:
+  schedule:
+    - cron: "30 5 * * *" # 05:30 UTC daily; a JDK security release should not wait a week
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  watch:
+    name: Image JRE against the newest Temurin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # a dozen small HTTP requests
+    permissions:
+      contents: read
+      issues: write # report a JRE that is behind
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Compare and report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          go build -o "$RUNNER_TEMP/jrewatch" ./internal/tools/jrewatch || exit 1
+          code=0
+          "$RUNNER_TEMP/jrewatch" > report.md || code=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          title="Docker image JRE behind the newest Temurin"
+          existing=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // ""')
+          if [ "$code" = 0 ]; then
+            echo "The image's JRE is current."
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --repo "$REPO" --body "$(printf '%s\n\n%s\n' "Resolved: the Dockerfile and the published image carry the newest Temurin release. Closing." "$(cat report.md)")"
+              gh issue close "$existing" --repo "$REPO"
+            fi
+            exit 0
+          fi
+          # 3 is "behind"; anything else means a lookup failed and the table
+          # is incomplete, which is not a finding (#736).
+          if [ "$code" != 3 ]; then
+            echo "::error::the JRE watch failed (exit $code); the table above is incomplete"
+            exit "$code"
+          fi
+          body=$(printf '%s\n\n%s\n' "The JRE in fhirlint's Docker image is behind the newest Temurin release of its feature version. Temurin releases are mostly security fixes, and Trivy cannot see the JRE (#747). Bump the \`eclipse-temurin\` digests in \`Dockerfile\` once Docker Hub has the release, then release fhirlint so that \`latest\` and the GitLab component get it." "$(cat report.md)")
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" --label security --label docker --body "$body"
+          fi

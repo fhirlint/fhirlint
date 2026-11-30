@@ -17,6 +17,7 @@ fuzz.yml                 20       # 5.7m on PRs; the weekly run fuzzes 10m per t
 gitlab-mirror.yml        5        # 1.5m
 integration-test.yml     25       # 11.7m
 jar-monitor.yml          5        # 0.4m
+jre-watch.yml            5        # new; about 1m
 links.yml                10       # new; 1.6m
 lint.yml                 8        # 2m
 markdown.yml             5        # new; 1.9m
