@@ -302,7 +302,9 @@ ignore:
 # Check referential integrity across the validated set (dangling references).
 # Unresolved local references (relative, urn:uuid, contained #id) are errors
 # (ref:unresolved); absolute references to external servers are information
-# (ref:external). Runs in-process on JSON; XML is skipped. See docs/references.md.
+# (ref:external); a Type/id reference in a Bundle entry with a urn:uuid fullUrl
+# is a warning (ref:bundle-not-restful). Runs in-process on JSON; XML is
+# skipped. See docs/references.md.
 # check-references: true
 
 # Validate only files changed against a git ref, instead of the whole input set.

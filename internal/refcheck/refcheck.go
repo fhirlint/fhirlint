@@ -8,9 +8,11 @@
 // resource. It is pure Go — no JVM round-trip.
 //
 // Findings are emitted as validator issues with message ID "ref:unresolved"
-// (a local reference with no matching target, reported as an error) or
+// (a local reference with no matching target, reported as an error),
 // "ref:external" (an absolute reference to a server outside the set, which
-// cannot be checked, reported as information).
+// cannot be checked, reported as information) or "ref:bundle-not-restful" (a
+// Type/id reference in a Bundle entry whose fullUrl is not RESTful, which the
+// Bundle rules cannot resolve although another entry matches it, a warning).
 package refcheck
 
 import (
@@ -18,6 +20,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/fhirlint/fhirlint/internal/validator"
@@ -25,11 +28,13 @@ import (
 
 // Message IDs and default severities for reference findings.
 const (
-	MsgUnresolved = "ref:unresolved"
-	MsgExternal   = "ref:external"
+	MsgUnresolved       = "ref:unresolved"
+	MsgExternal         = "ref:external"
+	MsgBundleNotRESTful = "ref:bundle-not-restful"
 
-	sevUnresolved = "error"
-	sevExternal   = "information"
+	sevUnresolved       = "error"
+	sevExternal         = "information"
+	sevBundleNotRESTful = "warning"
 )
 
 // resourceTypeRe matches a FHIR resource type token (UpperCamelCase letters).
@@ -161,15 +166,27 @@ func (c *collector) add(iss validator.Issue, ref string) {
 // that has no contained resources of its own, and a "#id" in it points at a
 // sibling in its container (#577).
 func walk(node interface{}, path string, contained map[string]struct{}, ix *Index, c *collector) {
-	walkNode(node, path, contained, false, ix, c)
+	walkNode(node, path, contained, false, entryScope{}, ix, c)
 }
 
-func walkNode(node interface{}, path string, contained map[string]struct{}, inContained bool, ix *Index, c *collector) {
+// entryScope is the Bundle entry a reference sits in: the fullUrl of that
+// entry, and the Type/id → fullUrl of every entry of its Bundle. It is empty
+// outside a Bundle entry, and in a batch or transaction (see bundleRelativeRule).
+type entryScope struct {
+	fullURL string
+	entries map[string]string
+}
+
+func walkNode(node interface{}, path string, contained map[string]struct{}, inContained bool, scope entryScope, ix *Index, c *collector) {
 	switch n := node.(type) {
 	case map[string]interface{}:
-		_, isResource := n["resourceType"]
+		rt, isResource := n["resourceType"]
 		if isResource && !inContained {
 			contained = containedIDs(n)
+		}
+		if rt == "Bundle" {
+			walkBundle(n, path, contained, scope, ix, c)
+			return
 		}
 		for k, v := range n {
 			if k == "reference" {
@@ -177,7 +194,7 @@ func walkNode(node interface{}, path string, contained map[string]struct{}, inCo
 				// elements, such as DetectedIssue.reference (a uri), not the
 				// reference of a Reference datatype, which is always an object.
 				if ref, ok := v.(string); ok && !isResource {
-					if iss, normalised, ok := classify(ref, path+".reference", contained, ix); ok {
+					if iss, normalised, ok := classify(ref, path+".reference", contained, scope, ix); ok {
 						c.add(iss, normalised)
 					}
 					continue
@@ -186,18 +203,105 @@ func walkNode(node interface{}, path string, contained map[string]struct{}, inCo
 			if k == "contained" && isResource && !inContained {
 				if arr, ok := v.([]interface{}); ok {
 					for i, e := range arr {
-						walkNode(e, fmt.Sprintf("%s[%d]", joinPath(path, k), i), contained, true, ix, c)
+						walkNode(e, fmt.Sprintf("%s[%d]", joinPath(path, k), i), contained, true, scope, ix, c)
 					}
 					continue
 				}
 			}
-			walkNode(v, joinPath(path, k), contained, false, ix, c)
+			walkNode(v, joinPath(path, k), contained, false, scope, ix, c)
 		}
 	case []interface{}:
 		for i, e := range n {
-			walkNode(e, fmt.Sprintf("%s[%d]", path, i), contained, inContained, ix, c)
+			walkNode(e, fmt.Sprintf("%s[%d]", path, i), contained, inContained, scope, ix, c)
 		}
 	}
+}
+
+// walkBundle walks a Bundle, giving each entry's resource the scope of its
+// entry. Everything else in the Bundle (its own elements, an entry's request
+// or response) keeps the scope the Bundle itself sits in.
+func walkBundle(b map[string]interface{}, path string, contained map[string]struct{}, outer entryScope, ix *Index, c *collector) {
+	entries, _ := b["entry"].([]interface{})
+	var byTypeID map[string]string
+	if bundleRelativeRule(b) {
+		byTypeID = entryTypeIDs(entries)
+	}
+	for k, v := range b {
+		if k != "entry" || entries == nil {
+			walkNode(v, joinPath(path, k), contained, false, outer, ix, c)
+			continue
+		}
+		for i, e := range entries {
+			epath := fmt.Sprintf("%s[%d]", joinPath(path, k), i)
+			entry, ok := e.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			for ek, ev := range entry {
+				if ek != "resource" {
+					walkNode(ev, joinPath(epath, ek), contained, false, outer, ix, c)
+					continue
+				}
+				fu, _ := entry["fullUrl"].(string)
+				walkNode(ev, joinPath(epath, ek), contained, false, entryScope{fullURL: strings.TrimSpace(fu), entries: byTypeID}, ix, c)
+			}
+		}
+	}
+}
+
+// bundleRelativeRule reports whether the Bundle rule for relative references
+// applies: a Type/id reference resolves against another entry only when the
+// fullUrl of the entry containing it is a RESTful URL, which a urn:uuid or
+// urn:oid is not (bundle.html#references, the same in R4 and R5). Validator
+// 7.0.7 and later apply it to every FHIR version (#757).
+//
+// A batch or transaction is left out. There a relative reference usually means
+// a resource on the server the Bundle is sent to, and the validator resolves it
+// against that base when it has one, so a match by type and id is not evidence
+// of a mistake.
+func bundleRelativeRule(b map[string]interface{}) bool {
+	switch t, _ := b["type"].(string); t {
+	case "batch", "transaction", "batch-response", "transaction-response":
+		return false
+	}
+	return true
+}
+
+// entryTypeIDs maps the Type/id of each entry's resource to the entry's
+// fullUrl. The first entry wins when two share a Type/id.
+func entryTypeIDs(entries []interface{}) map[string]string {
+	out := map[string]string{}
+	for _, e := range entries {
+		entry, ok := e.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		r, ok := entry["resource"].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		rt, _ := r["resourceType"].(string)
+		id, _ := r["id"].(string)
+		fu, _ := entry["fullUrl"].(string)
+		if rt == "" || id == "" {
+			continue
+		}
+		if _, seen := out[rt+"/"+id]; !seen {
+			out[rt+"/"+id] = strings.TrimSpace(fu)
+		}
+	}
+	return out
+}
+
+// restfulFullURL reports whether a fullUrl is a RESTful URL: an http(s) URL
+// that ends in Type/id. Only then can a relative reference in the entry be made
+// absolute against it.
+func restfulFullURL(fu string) bool {
+	if !isAbsoluteURL(fu) {
+		return false
+	}
+	_, ok := trailingTypeID(fu)
+	return ok
 }
 
 // containedIDs returns the ids declared in a resource's contained array.
@@ -220,7 +324,7 @@ func containedIDs(res map[string]interface{}) map[string]struct{} {
 // classify resolves a single literal reference against the index (and the
 // contained scope) and returns an issue when it does not resolve, along with
 // the trimmed reference value the issue is about.
-func classify(ref, location string, contained map[string]struct{}, ix *Index) (validator.Issue, string, bool) {
+func classify(ref, location string, contained map[string]struct{}, scope entryScope, ix *Index) (validator.Issue, string, bool) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return validator.Issue{}, "", false
@@ -267,11 +371,49 @@ func classify(ref, location string, contained map[string]struct{}, ix *Index) (v
 	if !ok {
 		return validator.Issue{}, "", false // not a recognisable literal reference (e.g. logical)
 	}
+	// Another entry of the same Bundle has this Type/id, but the entry holding
+	// the reference has a fullUrl the reference cannot be made absolute against.
+	// A match in another file of the set is not affected: that is fhirlint's
+	// own cross-file resolution, not the Bundle rule.
+	//
+	// An entry without a fullUrl is left out: the validator reports the missing
+	// fullUrl as an error itself (Bundle_BUNDLE_Entry_NoFullUrl), which is the
+	// fix, and there is no fullUrl to point the reference at.
+	if target, ok := scope.entries[tid]; ok && scope.fullURL != "" && !restfulFullURL(scope.fullURL) {
+		return issue(sevBundleNotRESTful, MsgBundleNotRESTful, location, bundleNotRESTfulMessage(ref, target, scope.fullURL)), ref, true
+	}
 	if _, ok := ix.typeIDs[tid]; ok {
 		return validator.Issue{}, "", false
 	}
 	return issue(sevUnresolved, MsgUnresolved, location,
 		fmt.Sprintf("unresolved reference %q (target not found in the validated set)", ref)), ref, true
+}
+
+// BundleNotRESTfulRef returns the reference a ref:bundle-not-restful finding is
+// about, read back from the message this package wrote. The caller uses it to
+// drop the finding where the validator reports the same reference itself.
+func BundleNotRESTfulRef(iss validator.Issue) (string, bool) {
+	if iss.MessageID != MsgBundleNotRESTful {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(iss.Message, "reference ")
+	if !ok {
+		return "", false
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return "", false
+	}
+	ref, err := strconv.Unquote(quoted)
+	return ref, err == nil && ref != ""
+}
+
+func bundleNotRESTfulMessage(ref, target, fullURL string) string {
+	msg := fmt.Sprintf("reference %q matches a Bundle entry by type and id, but a relative reference only resolves in a Bundle when the entry that contains it has a RESTful fullUrl; this entry has the fullUrl %q, which is not a RESTful URL", ref, fullURL)
+	if target != "" {
+		msg += fmt.Sprintf(". Reference the entry by its fullUrl, %q", target)
+	}
+	return msg
 }
 
 func issue(sev, msgID, location, msg string) validator.Issue {

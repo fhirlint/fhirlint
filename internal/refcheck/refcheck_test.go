@@ -271,3 +271,102 @@ func TestResourceLevelReferenceElementSkipped(t *testing.T) {
 		t.Fatalf("want only the patient reference, got %+v", issues)
 	}
 }
+
+// A Type/id reference in an entry whose fullUrl is a urn: does not resolve
+// under the Bundle rules, even though another entry has that type and id
+// (#757). Validator 7.0.7 and later report the same for every FHIR version.
+func TestBundleRelativeReferenceNeedsRESTfulFullURL(t *testing.T) {
+	doc := `{"resourceType":"Bundle","type":"document","entry":[
+		{"fullUrl":"urn:uuid:c1","resource":{"resourceType":"Composition","id":"c1","subject":{"reference":"Patient/p1"}}},
+		{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}`
+	issues, unresolved := CheckWithRefs([]byte(doc), index(doc))
+	if len(issues) != 1 {
+		t.Fatalf("want one finding, got %+v", issues)
+	}
+	got := issues[0]
+	if got.MessageID != MsgBundleNotRESTful || got.Severity != "warning" || got.Location != "Bundle.entry[0].resource.subject.reference" {
+		t.Errorf("unexpected finding %+v", got)
+	}
+	for _, want := range []string{`"Patient/p1"`, `"urn:uuid:c1"`, `fullUrl, "urn:uuid:p1"`} {
+		if !strings.Contains(got.Message, want) {
+			t.Errorf("message %q lacks %s", got.Message, want)
+		}
+	}
+	if len(unresolved) != 0 {
+		t.Errorf("not an unresolved reference, got %v", unresolved)
+	}
+}
+
+// An entry without a fullUrl is the validator's error (Bundle_BUNDLE_Entry_NoFullUrl),
+// and the fix: found on isik-basismodul's Szenario bundles in the corpus (#757).
+func TestBundleRelativeReferenceWithoutFullURLLeftToTheValidator(t *testing.T) {
+	doc := `{"resourceType":"Bundle","type":"collection","entry":[
+		{"resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}},
+		{"resource":{"resourceType":"Patient","id":"p1"}}]}`
+	if issues := check([]byte(doc), index(doc)); len(issues) != 0 {
+		t.Fatalf("want no finding, got %+v", issues)
+	}
+}
+
+// What the rule leaves alone.
+func TestBundleRelativeReferenceRuleScope(t *testing.T) {
+	for name, c := range map[string]struct {
+		docs []string
+		want string // "" for no finding, else the message id
+	}{
+		"RESTful fullUrl": {docs: []string{`{"resourceType":"Bundle","type":"collection","entry":[
+			{"fullUrl":"http://ex.org/fhir/Observation/o1","resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}},
+			{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}`}},
+		// The server the transaction goes to is the base, not the other entries.
+		"transaction": {docs: []string{`{"resourceType":"Bundle","type":"transaction","entry":[
+			{"fullUrl":"urn:uuid:o1","resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}},
+			{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}`}},
+		"batch": {docs: []string{`{"resourceType":"Bundle","type":"batch","entry":[
+			{"fullUrl":"urn:uuid:o1","resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}},
+			{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}`}},
+		// fhirlint's own cross-file resolution: the target is another file.
+		"target in another file": {docs: []string{`{"resourceType":"Bundle","type":"collection","entry":[
+			{"fullUrl":"urn:uuid:o1","resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}}]}`,
+			`{"resourceType":"Patient","id":"p1"}`}},
+		"no target at all": {want: MsgUnresolved, docs: []string{`{"resourceType":"Bundle","type":"collection","entry":[
+			{"fullUrl":"urn:uuid:o1","resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}}]}`}},
+		"urn reference": {docs: []string{`{"resourceType":"Bundle","type":"document","entry":[
+			{"fullUrl":"urn:uuid:c1","resource":{"resourceType":"Composition","id":"c1","subject":{"reference":"urn:uuid:p1"}}},
+			{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			issues := check([]byte(c.docs[0]), index(c.docs...))
+			switch {
+			case c.want == "" && len(issues) != 0:
+				t.Errorf("want no finding, got %+v", issues)
+			case c.want != "" && (len(issues) != 1 || issues[0].MessageID != c.want):
+				t.Errorf("want one %s, got %+v", c.want, issues)
+			}
+		})
+	}
+}
+
+// A Bundle in an entry has entries of its own: a reference in it is judged by
+// its own entry and its own Bundle, not by the outer one.
+func TestBundleRelativeReferenceInNestedBundle(t *testing.T) {
+	outer := `{"resourceType":"Bundle","type":"collection","entry":[
+		{"fullUrl":"http://ex.org/fhir/Bundle/b1","resource":{"resourceType":"Bundle","id":"b1","type":"collection","entry":[
+			{"fullUrl":"urn:uuid:o1","resource":{"resourceType":"Observation","id":"o1","subject":{"reference":"Patient/p1"}}},
+			{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}}]}`
+	issues := check([]byte(outer), index(outer))
+	if len(issues) != 1 || issues[0].MessageID != MsgBundleNotRESTful || issues[0].Location != "Bundle.entry[0].resource.entry[0].resource.subject.reference" {
+		t.Fatalf("want the inner entry's reference, got %+v", issues)
+	}
+}
+
+func TestBundleNotRESTfulRefRoundTrip(t *testing.T) {
+	for _, ref := range []string{"Patient/p1", `Patient/a"b`, "Observation/o1/_history/2"} {
+		iss := issue(sevBundleNotRESTful, MsgBundleNotRESTful, "x", bundleNotRESTfulMessage(ref, "urn:uuid:t", "urn:uuid:s"))
+		if got, ok := BundleNotRESTfulRef(iss); !ok || got != ref {
+			t.Errorf("BundleNotRESTfulRef = %q, %v; want %q", got, ok, ref)
+		}
+	}
+	if _, ok := BundleNotRESTfulRef(validator.Issue{MessageID: MsgUnresolved, Message: `reference "Patient/p1"`}); ok {
+		t.Error("another message id must not be read")
+	}
+}
