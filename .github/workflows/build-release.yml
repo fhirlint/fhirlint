@@ -1,9 +1,18 @@
 name: Build release
 
-# Builds the release archives with GoReleaser, attests them, attaches the
-# attestation bundle to the GitHub release and checks the published archives
-# against the smoke-tested ones. Only release.yml calls it, after its
-# green-CI gate and the smoke test.
+# Builds the release archives with GoReleaser, checks the published archives
+# against the smoke-tested ones, then attests them and attaches the
+# attestation bundle to the GitHub release. Only release.yml calls it, after
+# its green-CI gate and the smoke test.
+#
+# Publishing and attesting are two jobs (#771). The attestation needs
+# Sigstore's transparency log, which is outside our control: on 2026-12-11 it
+# answered HTTP 500 for hours, after GoReleaser had already published v1.19.0.
+# In one job, the only retry was "Re-run failed jobs", which reruns GoReleaser,
+# and that refuses to overwrite the assets it published the first time, so
+# every asset had to be deleted first. Now a failed attestation is retried
+# within its job, and if that is not enough, re-running the failed job reruns
+# only the attestation, on the files that were published.
 #
 # Running the build in a reusable workflow makes this file, not the workflow
 # that the tag push triggers, the signer of the provenance. That isolation is
@@ -32,9 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40 # max 19m in 12 runs (the slowest also waited on syft and the cask push)
     permissions:
-      contents: write     # create the GitHub release and upload its assets
-      id-token: write     # keyless signing of the provenance via Sigstore
-      attestations: write # write attestations to the GitHub attestations API
+      contents: write # create the GitHub release and upload its assets
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,34 +71,6 @@ jobs:
           # publish the updated Homebrew cask on each release.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
 
-      - name: Attest release artifacts
-        id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/*.tar.gz
-            dist/*.zip
-            dist/checksums.txt
-            dist/*.sbom.json
-
-      # The attestation also lives in the GitHub attestations API. Attaching it
-      # to the release lets users verify downloads offline, and is where
-      # OpenSSF Scorecard's Signed-Releases check looks for a signature and
-      # provenance (#578).
-      - name: Attach the attestation to the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          set -euo pipefail
-          version="${TAG#v}"
-          cp "$BUNDLE" "fhirlint_${version}.sigstore.json"
-          jq -c .dsseEnvelope "$BUNDLE" > "fhirlint_${version}.intoto.jsonl"
-          gh release upload "$TAG" --repo "$REPO" \
-            "fhirlint_${version}.sigstore.json" "fhirlint_${version}.intoto.jsonl"
-
       # The archives just published must be the ones the smoke test ran. The
       # build is reproducible, so a difference means something changed
       # between the two builds; investigate before announcing the release.
@@ -109,3 +88,111 @@ jobs:
             echo "::error::the published archives differ from the smoke-tested build"
             exit 1
           fi
+
+      # Exactly what GoReleaser published, for the attest job to sign.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/*.sbom.json
+          if-no-files-found: error
+          retention-days: 30 # long enough to re-run the attestation after an outage
+
+  attest:
+    name: Attest
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # three attempts, ~9s each, with 2m and 5m between them
+    permissions:
+      contents: write     # attach the attestation bundle to the release
+      id-token: write     # keyless signing of the provenance via Sigstore
+      attestations: write # write attestations to the GitHub attestations API
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      # Sign what the release carries, not just what the artifact holds: the
+      # artifact must agree with its own checksums.txt, and that must be the
+      # checksums.txt on the release.
+      - name: The artifact is what the release published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check --strict checksums.txt)
+          gh release download "$TAG" --repo "$REPO" --pattern checksums.txt --output published-checksums.txt
+          if ! diff -u published-checksums.txt dist/checksums.txt; then
+            echo "::error::checksums.txt on the release differs from the one GoReleaser built in this run"
+            exit 1
+          fi
+
+      # The transparency log fails in outages, not per request (#771): three
+      # attempts, with growing waits, before the job gives up. After that,
+      # re-run this job alone.
+      - name: Attest release artifacts
+        id: attest1
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/*.sbom.json
+
+      - name: Wait before the second attempt
+        if: steps.attest1.outcome == 'failure'
+        run: sleep 120
+
+      - name: Attest release artifacts (second attempt)
+        id: attest2
+        if: steps.attest1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/*.sbom.json
+
+      - name: Wait before the last attempt
+        if: steps.attest1.outcome == 'failure' && steps.attest2.outcome == 'failure'
+        run: sleep 300
+
+      - name: Attest release artifacts (last attempt)
+        id: attest3
+        if: steps.attest1.outcome == 'failure' && steps.attest2.outcome == 'failure'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/*.sbom.json
+
+      # The attestation also lives in the GitHub attestations API. Attaching it
+      # to the release lets users verify downloads offline, and is where
+      # OpenSSF Scorecard's Signed-Releases check looks for a signature and
+      # provenance (#578). --clobber: a re-run replaces what an earlier
+      # attempt attached.
+      - name: Attach the attestation to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest1.outputs.bundle-path || steps.attest2.outputs.bundle-path || steps.attest3.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          cp "$BUNDLE" "fhirlint_${version}.sigstore.json"
+          jq -c .dsseEnvelope "$BUNDLE" > "fhirlint_${version}.intoto.jsonl"
+          gh release upload "$TAG" --repo "$REPO" --clobber \
+            "fhirlint_${version}.sigstore.json" "fhirlint_${version}.intoto.jsonl"
