@@ -29,6 +29,8 @@ gh attestation verify fhirlint_*_linux_amd64.tar.gz --repo fhirlint/fhirlint \
   --bundle fhirlint_*.sigstore.json
 ```
 
+The attestation is made after the release is published, in its own job, because it needs Sigstore's transparency log. If that log is down, a release can be out for a while before its attestation is. `gh attestation verify` then fails with "no attestations found", and the release has no `.sigstore.json` yet. Wait and try again, and don't fall back to an unverified download. The job tries three times over about seven minutes and is re-run once the outage is over ([#771](https://github.com/fhirlint/fhirlint/issues/771)). The files it then signs are the ones already on the release: the job checks them against the published `checksums.txt` first.
+
 Each archive also ships an SPDX SBOM next to it (`<archive>.sbom.json`) listing the Go modules it was built from. The SBOM files carry a provenance attestation of their own, so you can confirm one came from the release build before trusting its contents:
 
 ```bash
