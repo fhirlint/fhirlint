@@ -50,10 +50,11 @@ jobs:
         # reusing the old JAR, and the two legs never share one. In the job
         # name so a failure names the version it ran against.
         #
-        # 6.10.4 for the users who pin the 6 line; 7.0.6 because it is what an
-        # unpinned fhirlint downloads (latest since 2026-11-13, #713). Bump the
-        # 7 leg when the canary job below has been green on a newer release.
-        validator: ['6.10.4', '7.0.6']
+        # 6.10.4 for the users who pin the 6 line; 7.0.10 because it is what an
+        # unpinned fhirlint downloads (latest since 2026-12-09, #758). Bump the
+        # 7 leg when the canary job below has been green on a newer release,
+        # and record its output next to the others (scripts/record-validator-output.sh).
+        validator: ['6.10.4', '7.0.10']
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

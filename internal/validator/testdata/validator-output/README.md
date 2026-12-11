@@ -23,7 +23,7 @@ The cases and their options are listed in `recordedCases` in `internal/validator
 ## Re-recording
 
 ```bash
-scripts/record-validator-output.sh 7.0.6
+scripts/record-validator-output.sh 7.0.10
 ```
 
 Run it when an integration pin in `.github/workflows/integration-test.yml` moves, and record the new version next to the others. It needs Java 17 or later and the network: the JAR, the packages and, for `tx-no-id`, the live terminology servers. It is a manual step, not a CI job.
