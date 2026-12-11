@@ -207,6 +207,7 @@ fhirlint validate ./fhir/ --check-references
 fhirlint indexes every resource's identity (`ResourceType/id`, and Bundle entry `fullUrl`s) and then resolves each literal reference against that index:
 
 - **Local references** — a relative `Patient/123`, a `urn:uuid:…` matching a Bundle entry, or a contained `#id` — that do not resolve are reported as an **error** with message ID `ref:unresolved`.
+- **Relative references in a Bundle entry** whose `fullUrl` is a `urn:uuid:` do not resolve against another entry, even one with the same type and id. This is the spec's rule, which validator 7.0.7 and later apply to R4 too. They are reported as a **warning** with message ID `ref:bundle-not-restful`, unless the validator already reports the same reference ([details](references.md#relative-references-in-bundles)).
 - **Absolute references** to a server outside the set (`https://other.example/fhir/Patient/1`) cannot be checked and are reported as **information** with message ID `ref:external`.
 - References by `identifier` only (no literal `.reference`) and canonical URLs are not reference-resolved.
 

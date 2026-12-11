@@ -28,3 +28,7 @@ lint:profile-name-pascalcase	hl7.fhir.r4.examples/package/StructureDefinition-bm
 # canonical, unlike Device.url, which the rule now skips.
 lint:canonical-url-pattern	hl7.fhir.r4.examples/package/ActivityDefinition-citalopramPrescription.json	url
 lint:canonical-url-pattern	hl7.fhir.r5.examples/package/ResearchStudy-example-ctgov-study-record.json	url
+# A Type/id reference in an entry with a urn:uuid fullUrl, matching another
+# entry by type and id: the Bundle rule cannot resolve it (#757). Validator
+# 7.0.10 reports the same as BUNDLE_BUNDLE_POSSIBLE_MATCH_NOT_RESTFUL.
+ref:bundle-not-restful	hl7.fhir.r4b.examples/package/Bundle-drug-combo-product-bundle.json	Bundle.entry[1].resource.packageFor[0].reference

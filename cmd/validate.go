@@ -3173,6 +3173,7 @@ func applyReferenceCheck(results []*validator.Result, indexOnly []string) {
 	for _, d := range docs {
 		found, unresolved := refcheck.CheckWithRefs(d.raw, index)
 		d.res.Issues = dropDuplicateBundleRefWarnings(d.res.Issues, unresolved)
+		found = dropBundleNotRESTfulTheValidatorReported(found, d.res.Issues)
 		if len(found) == 0 {
 			continue
 		}
@@ -3220,6 +3221,58 @@ func dropDuplicateBundleRefWarnings(issues []validator.Issue, unresolved map[str
 	for _, iss := range issues {
 		if iss.MessageID == bundleNotLocalMessageID && mentionsAnyRef(iss.Message, unresolved) {
 			continue
+		}
+		out = append(out, iss)
+	}
+	return out
+}
+
+// bundleNotRESTfulMessageID is the validator's warning for a Type/id reference
+// that matches a Bundle entry by type and id but cannot resolve, because the
+// entry holding it has a fullUrl that is not RESTful. Validator 7.0.7 and later
+// emit it for every FHIR version; 6.10.x only for R5 and later (#757).
+const bundleNotRESTfulMessageID = "BUNDLE_BUNDLE_POSSIBLE_MATCH_NOT_RESTFUL"
+
+// dropBundleNotRESTfulTheValidatorReported removes the reference check's
+// ref:bundle-not-restful findings for references the validator already
+// reported under BUNDLE_BUNDLE_POSSIBLE_MATCH_NOT_RESTFUL.
+//
+// The opposite way round from dropDuplicateBundleRefWarnings, on purpose. Here
+// both say the same thing with the same severity and the same scope (one
+// Bundle), and the validator's message has the id that suppressions and
+// baselines written against 7.0.7 and later already use. The reference check's
+// finding is what an older validator, which resolved these references for R4,
+// does not report at all.
+func dropBundleNotRESTfulTheValidatorReported(found, validatorIssues []validator.Issue) []validator.Issue {
+	reported := map[string]struct{}{}
+	for _, iss := range found {
+		if ref, ok := refcheck.BundleNotRESTfulRef(iss); ok {
+			reported[ref] = struct{}{}
+		}
+	}
+	if len(reported) == 0 {
+		return found
+	}
+	byValidator := map[string]struct{}{}
+	for _, iss := range validatorIssues {
+		if iss.MessageID != bundleNotRESTfulMessageID {
+			continue
+		}
+		for ref := range reported {
+			if strings.Contains(iss.Message, ref) {
+				byValidator[ref] = struct{}{}
+			}
+		}
+	}
+	if len(byValidator) == 0 {
+		return found
+	}
+	out := found[:0:0]
+	for _, iss := range found {
+		if ref, ok := refcheck.BundleNotRESTfulRef(iss); ok {
+			if _, dup := byValidator[ref]; dup {
+				continue
+			}
 		}
 		out = append(out, iss)
 	}

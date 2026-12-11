@@ -9,6 +9,7 @@ Baseline mode allows incremental adoption of fhirlint on codebases that already 
 - [Running with a baseline](#running-with-a-baseline)
 - [Stale baseline entries](#stale-baseline-entries)
 - [Message IDs and validator 7.0](#message-ids-and-validator-70)
+- [Validator 7.0.7: relative references in Bundles](#validator-707-relative-references-in-bundles)
 - [CI workflow](#ci-workflow)
 - [Configuration file](#configuration-file)
 - [Seeing what is suppressed](#seeing-what-is-suppressed)
@@ -94,6 +95,31 @@ fhirlint validate ./fhir/ --baseline fhirlint-baseline.json --validator-version 
 Naming a server with `--terminology-server` also keeps them, because the validator then sends every request to that one server. It also changes which server checks the German SNOMED CT edition, so the findings are not those of a routed run either.
 
 A baseline written by an older fhirlint, which stored an empty ID for a finding that now has a recovered one, still matches it.
+
+## Validator 7.0.7: relative references in Bundles
+
+Validator 7.0.7 (2026-11-25) applies the Bundle rule for relative references to every FHIR version, R4 included. A relative reference such as `Patient/123` resolves against another entry only when the entry that contains it has a RESTful `fullUrl`, such as `https://example.org/fhir/Composition/1`. A `urn:uuid:` or `urn:oid:` fullUrl is not RESTful. The rule is in the [FHIR Bundle spec](https://hl7.org/fhir/R4/bundle.html#references), and earlier validators applied it to R5 only. fhirlint downloads the latest validator unless you pin one, so a baseline recorded before 7.0.7 can see new findings in Bundles that pair `urn:uuid:` fullUrls with `Type/id` references:
+
+| Message ID | Severity | Meaning |
+|---|---|---|
+| `REFERENCE_REF_REL_UNSOLVEABLE` | information | the reference cannot be resolved |
+| `BUNDLE_BUNDLE_POSSIBLE_MATCH_NOT_RESTFUL` | warning | an entry matches the reference by type and id, but the rule does not let it resolve |
+| `BUNDLE_BUNDLE_ENTRY_NOTFOUND_CANNOT`, `Bundle_BUNDLE_Entry_Orphan_DOCUMENT` | error | in a document Bundle: the Composition's references, and the entries only they reached |
+
+Some findings also disappear. A reference that no longer resolves is no longer checked against the target profiles its element allows. A wrong target type, which used to be an error (`Reference_REF_CantMatchChoice`), becomes an unresolvable reference at information level. A baseline diff that counts errors reads this as an improvement, but less is being checked.
+
+Measured 7.0.6 against 7.0.8 on the examples in real packages (2026-11-30, #757):
+
+| Package | Change |
+|---|---|
+| `hl7.fhir.uv.ips#1.1.0`, 3 document Bundles | 80 new errors |
+| `de.gematik.dipag#1.1.1` | 104 new warnings and information, 3 `Reference_REF_CantMatchChoice` errors gone |
+| MII `seltene#2026.0.1`, `pros#2026.7.0` | warnings and information only |
+| `de.gematik.erp-t-prescription#1.2.0` | no change |
+
+The fix is in the data: reference the entry by its `fullUrl` (`"reference": "urn:uuid:…"`) instead of by `Type/id`. Until the data is fixed, pin the validator to 7.0.6 or earlier with `--validator-version` (the 6.10.x line applies the old behaviour to R4 as well). Don't baseline the new findings away: that also hides the target checks that stopped.
+
+`--check-references` reports the same case as `ref:bundle-not-restful` (warning), also under validators that still resolve such references. When the validator reports the reference itself, fhirlint shows only the validator's warning. See [references.md](references.md#relative-references-in-bundles).
 
 ---
 

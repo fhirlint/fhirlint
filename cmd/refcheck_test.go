@@ -197,3 +197,55 @@ func TestDropDuplicateBundleRefWarnings_OnlyTheOneMessageID(t *testing.T) {
 		t.Errorf("got %+v, want only the non-Bundle_BUNDLE_Not_Local issue", got)
 	}
 }
+
+const notRESTfulBundle = `{"resourceType":"Bundle","type":"document","entry":[
+	{"fullUrl":"urn:uuid:c1","resource":{"resourceType":"Composition","id":"c1","subject":{"reference":"Patient/p1"}}},
+	{"fullUrl":"urn:uuid:p1","resource":{"resourceType":"Patient","id":"p1"}}]}`
+
+// A validator before 7.0.7 resolves Patient/p1 in an R4 urn:uuid Bundle and
+// says nothing; the reference check reports it (#757).
+func TestApplyReferenceCheck_BundleNotRESTfulReported(t *testing.T) {
+	res := writeResultFile(t, "doc.json", notRESTfulBundle)
+
+	applyReferenceCheck([]*validator.Result{res}, nil)
+
+	if !hasIssueID(res, "ref:bundle-not-restful") {
+		t.Fatalf("want ref:bundle-not-restful, got %+v", res.Issues)
+	}
+	if !res.Valid {
+		t.Error("a warning must not make the file invalid")
+	}
+}
+
+// Validator 7.0.7 and later report the same reference themselves: one finding,
+// the validator's.
+func TestApplyReferenceCheck_BundleNotRESTfulLeftToTheValidator(t *testing.T) {
+	res := writeResultFile(t, "doc.json", notRESTfulBundle)
+	res.Issues = []validator.Issue{{
+		Severity:  "warning",
+		MessageID: "BUNDLE_BUNDLE_POSSIBLE_MATCH_NOT_RESTFUL",
+		Message:   "Entry 1 matches the reference Patient/p1 by type and id, but the Bundle resolution rules can't resolve the reference, because the fullUrl of the entry that contains it ('urn:uuid:c1') is not a RESTful URL",
+	}}
+
+	applyReferenceCheck([]*validator.Result{res}, nil)
+
+	if hasIssueID(res, "ref:bundle-not-restful") || len(res.Issues) != 1 {
+		t.Fatalf("want only the validator's warning, got %+v", res.Issues)
+	}
+}
+
+// The validator's warning about another reference does not hide this one.
+func TestApplyReferenceCheck_BundleNotRESTfulOtherReferenceStays(t *testing.T) {
+	res := writeResultFile(t, "doc.json", notRESTfulBundle)
+	res.Issues = []validator.Issue{{
+		Severity:  "warning",
+		MessageID: "BUNDLE_BUNDLE_POSSIBLE_MATCH_NOT_RESTFUL",
+		Message:   "Entry 3 matches the reference Practitioner/x by type and id, but ...",
+	}}
+
+	applyReferenceCheck([]*validator.Result{res}, nil)
+
+	if !hasIssueID(res, "ref:bundle-not-restful") {
+		t.Fatalf("the reference check's finding about Patient/p1 must stay, got %+v", res.Issues)
+	}
+}
