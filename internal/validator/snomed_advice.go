@@ -13,8 +13,8 @@ import (
 // international edition, and the coding states another one. It is the text of
 // VALUESET_VALUE_MISMATCH_CHANGED, which also arrives as the tail of
 // Terminology_TX_Confirm_4a on a required binding. Matched on the text, not
-// the id, for that reason. The template has no translation in 6.10.4 or
-// 7.0.6, so the English text also stands in a run with --locale de.
+// the id, for that reason. The template has no translation in 6.10.4, 7.0.6
+// or 7.0.10, so the English text also stands in a run with --locale de.
 //
 // VALUESET_VALUE_MISMATCH (an include that pins the international edition)
 // and VALUESET_VALUE_MISMATCH_DEFAULT do not match: -sct does not change
