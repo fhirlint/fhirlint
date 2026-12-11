@@ -479,6 +479,9 @@
     "tx-offline": {
       "type": "boolean"
     },
+    "unknown-codesystems-cause-errors": {
+      "type": "boolean"
+    },
     "url": {
       "items": {
         "type": "string"

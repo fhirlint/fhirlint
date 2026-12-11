@@ -159,7 +159,11 @@ var rules = map[string]Rule{
 			"    --terminology-server http://localhost:8080/fhir --allow-insecure-tx\n\n" +
 			"If neither is available, know that the codes are unchecked rather\n" +
 			"than believing a green run. fhirlint counts these separately in the\n" +
-			"summary for that reason.",
+			"summary for that reason.\n\n" +
+			"To make the build fail instead, where the binding is required, pass\n" +
+			"--unknown-codesystems-cause-errors (validator 7.0.7 or newer). It\n" +
+			"does not cover codings that are only constrained by a pattern on the\n" +
+			"system, which is how ISiK and KBV constrain ICD-10-GM.",
 	},
 	"valueset_value_mismatch_changed": {
 		ID:        "VALUESET_VALUE_MISMATCH_CHANGED",

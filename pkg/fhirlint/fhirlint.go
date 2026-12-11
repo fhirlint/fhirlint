@@ -88,6 +88,12 @@ type Options struct {
 	// DisplayIssuesAreWarnings downgrades coded-display mismatch errors to warnings.
 	DisplayIssuesAreWarnings bool
 
+	// UnknownCodeSystemsCauseErrors reports an unknown code system, or an
+	// unknown version of one, in a required binding as an error instead of a
+	// warning. Needs validator 7.0.7 or newer: an older JAR is refused, since
+	// it accepts the option and ignores it.
+	UnknownCodeSystemsCauseErrors bool
+
 	// POFiles lists .po translation files loaded at runtime to override
 	// the validator's built-in messages (e.g. "validator-messages-de.po").
 	POFiles []string
@@ -357,6 +363,7 @@ func toInternalOpts(opts Options) validator.Options {
 		Jurisdiction:             opts.Jurisdiction,
 		SnomedEdition:            opts.SnomedEdition,
 		DisplayIssuesAreWarnings: opts.DisplayIssuesAreWarnings,
+		UnknownCSCauseErrors:     opts.UnknownCodeSystemsCauseErrors,
 		POFiles:                  opts.POFiles,
 		JARPath:                  opts.JARPath,
 		ValidatorVersion:         opts.ValidatorVersion,

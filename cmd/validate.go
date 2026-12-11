@@ -89,6 +89,7 @@ var (
 	flagJurisdiction             string
 	flagSnomedEdition            string
 	flagDisplayIssuesAreWarnings bool
+	flagUnknownCSCauseErrors     bool
 	flagPO                       []string
 	flagMaxWarnings              int
 	flagWatch                    string
@@ -210,6 +211,8 @@ func init() {
 		"SNOMED CT edition assumed where none is stated, as in a ValueSet include: a name such as de, intl, uk, or a module id (default: international)")
 	validateCmd.Flags().BoolVar(&flagDisplayIssuesAreWarnings, "display-issues-are-warnings", false,
 		"Downgrade coded-display mismatch errors to warnings")
+	validateCmd.Flags().BoolVar(&flagUnknownCSCauseErrors, "unknown-codesystems-cause-errors", false,
+		"Report an unknown code system, or an unknown version of one, in a required binding as an error, not a warning (validator 7.0.7 or newer)")
 	validateCmd.Flags().StringArrayVar(&flagPO, "po", nil,
 		"Load message translations from a .po file at runtime, e.g. validator-messages-de.po (repeatable)")
 	validateCmd.Flags().StringVar(&flagWatch, "watch", "",
@@ -340,6 +343,7 @@ func bindValidateConfig() {
 	_ = viper.BindPFlag("jurisdiction", validateCmd.Flags().Lookup("jurisdiction"))
 	_ = viper.BindPFlag("snomed-edition", validateCmd.Flags().Lookup("snomed-edition"))
 	_ = viper.BindPFlag("display-issues-are-warnings", validateCmd.Flags().Lookup("display-issues-are-warnings"))
+	_ = viper.BindPFlag("unknown-codesystems-cause-errors", validateCmd.Flags().Lookup("unknown-codesystems-cause-errors"))
 	_ = viper.BindPFlag("po", validateCmd.Flags().Lookup("po"))
 	_ = viper.BindPFlag("watch", validateCmd.Flags().Lookup("watch"))
 	_ = viper.BindPFlag("watch-interval", validateCmd.Flags().Lookup("watch-interval"))
@@ -435,6 +439,9 @@ func runValidate(cmd *cobra.Command, args []string) error {
 	}
 	if !cmd.Flags().Changed("display-issues-are-warnings") && viper.IsSet("display-issues-are-warnings") {
 		flagDisplayIssuesAreWarnings = viper.GetBool("display-issues-are-warnings")
+	}
+	if !cmd.Flags().Changed("unknown-codesystems-cause-errors") && viper.IsSet("unknown-codesystems-cause-errors") {
+		flagUnknownCSCauseErrors = viper.GetBool("unknown-codesystems-cause-errors")
 	}
 	if !cmd.Flags().Changed("po") && viper.IsSet("po") {
 		flagPO = viper.GetStringSlice("po")
@@ -660,6 +667,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		Jurisdiction:             flagJurisdiction,
 		SnomedEdition:            flagSnomedEdition,
 		DisplayIssuesAreWarnings: flagDisplayIssuesAreWarnings,
+		UnknownCSCauseErrors:     flagUnknownCSCauseErrors,
 		POFiles:                  flagPO,
 		JARPath:                  viper.GetString("jar"),
 		ValidatorVersion:         viper.GetString("validator-version"),

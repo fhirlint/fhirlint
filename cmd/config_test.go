@@ -257,6 +257,20 @@ func TestConfigFile_DisplayIssuesAreWarningsFromConfig(t *testing.T) {
 	}
 }
 
+func TestConfigFile_UnknownCSCauseErrorsFromConfig(t *testing.T) {
+	resetViper(t)
+	dir := t.TempDir()
+	writeConfigFile(t, dir, "unknown-codesystems-cause-errors: true\n")
+
+	viper.SetConfigFile(filepath.Join(dir, "fhirlint.yml"))
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatalf("ReadInConfig: %v", err)
+	}
+	if got := viper.GetBool("unknown-codesystems-cause-errors"); !got {
+		t.Error("unknown-codesystems-cause-errors should be true")
+	}
+}
+
 func TestConfigFile_WatchSettleTimeFromConfig(t *testing.T) {
 	resetViper(t)
 	dir := t.TempDir()

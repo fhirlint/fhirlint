@@ -176,6 +176,7 @@ type Options struct {
 	Jurisdiction             string        // jurisdiction for country-specific bindings, e.g. "urn:iso:std:iso:3166#DE" (-jurisdiction)
 	SnomedEdition            string        // SNOMED CT edition assumed where none is stated, as in a ValueSet include: a name such as "de", or a module id (-sct)
 	DisplayIssuesAreWarnings bool          // downgrade coded-display mismatches to warnings (-display-issues-are-warnings)
+	UnknownCSCauseErrors     bool          // unknown code system or version in a required binding is an error (-unknown-codesystems-cause-errors); 7.0.7+, see minUnknownCSCauseErrorsVersion
 	POFiles                  []string      // .po translation override files loaded at runtime (-po, repeatable)
 	JARPath                  string        // override auto-downloaded JAR (--jar / FHIRLINT_JAR)
 	ValidatorVersion         string        // pin the auto-downloaded JAR to an upstream release (--validator-version)
@@ -326,6 +327,9 @@ func buildArgs(jarPath string, inputPaths []string, outputPath string, opts Opti
 	}
 	if opts.DisplayIssuesAreWarnings {
 		args = append(args, "-display-issues-are-warnings")
+	}
+	if opts.UnknownCSCauseErrors {
+		args = append(args, "-unknown-codesystems-cause-errors")
 	}
 	for _, po := range opts.POFiles {
 		args = append(args, "-po", po)
@@ -540,6 +544,15 @@ func HasEcosystem(version string) bool {
 	return ok && cmp >= 0
 }
 
+// minUnknownCSCauseErrorsVersion is the first validator release in which
+// -unknown-codesystems-cause-errors does anything (core#2629, 7.0.7). Older
+// releases parse the flag and carry it to the validator, but both places that
+// report an unknown code system hardcode a warning, so it never changes a
+// finding (measured with 6.10.3, #424). A guard that only caught unknown flags
+// would let such a run pass quietly, which is the one outcome a user of this
+// flag must not get.
+const minUnknownCSCauseErrorsVersion = "7.0.7"
+
 // minNoHTTPAccessVersion is the first validator release that understands
 // -no-http-access (added with the managed-web-access options in 6.10.0).
 const minNoHTTPAccessVersion = "6.10.0"
@@ -572,6 +585,11 @@ func checkOptionsSupported(opts Options, jarVersion string) error {
 	}
 	if opts.CodeSystemSizeLimit != nil {
 		if err := requireVersion(jarVersion, minCodeSystemSizeLimitVersion, "--codesystem-size-limit"); err != nil {
+			return err
+		}
+	}
+	if opts.UnknownCSCauseErrors {
+		if err := requireVersion(jarVersion, minUnknownCSCauseErrorsVersion, "--unknown-codesystems-cause-errors"); err != nil {
 			return err
 		}
 	}

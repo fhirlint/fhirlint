@@ -129,6 +129,12 @@ ignore:
 # Reduces noise when display strings drift from the terminology server
 # display-issues-are-warnings: true
 
+# Report an unknown code system, or an unknown version of one, in a required
+# binding as an error instead of a warning, so a check that could not run
+# fails the build. Needs validator 7.0.7 or newer; an older JAR is refused.
+# See docs/terminology.md#unknown-code-systems-in-required-bindings.
+# unknown-codesystems-cause-errors: true
+
 # Load message translations from .po files at runtime (repeatable)
 # Overrides the validator's built-in messages, e.g. for German output
 # po:
