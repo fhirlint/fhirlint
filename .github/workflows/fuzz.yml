@@ -70,24 +70,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # Not go.mod's toolchain: go1.26.x reports a -fuzztime deadline that fires
-      # mid-shutdown as "context deadline exceeded", failing a run that found
-      # nothing (golang/go#75804, #513). The fix is in every go1.27.x, but not in
-      # go1.26.11 (#556: its src/internal/fuzz/fuzz.go still lacks
-      # `err == ctx.Err() ||`). Go back to go-version-file: go.mod once go.mod is
-      # on a go1.26.x that has it; the next step warns from 1.26.12 on, so check
-      # the source of that release before switching.
+      # go.mod's toolchain again since go1.26.12 (#766): earlier go1.26.x
+      # reported a -fuzztime deadline that fired mid-shutdown as "context
+      # deadline exceeded", failing a run that found nothing (golang/go#75804,
+      # #513). go1.26.12's src/internal/fuzz/fuzz.go has the fix
+      # (`err == ctx.Err() ||`).
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version-file: go.mod
           cache: true
-
-      - name: Check the toolchain pin is still needed
-        run: |
-          want=$(go mod edit -json | jq -r .Go)
-          if [ "$(printf '%s\n' 1.26.12 "$want" | sort -V | head -1)" = 1.26.12 ]; then
-            echo "::warning file=.github/workflows/fuzz.yml::go.mod is at go $want: check whether it has the golang/go#75804 fix (not in 1.26.11, #556) and, if so, switch setup-go back to go-version-file: go.mod (#513)"
-          fi
 
       - name: Verify module cache integrity
         run: go mod verify
