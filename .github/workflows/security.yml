@@ -39,7 +39,7 @@ jobs:
       # 1.26.10, so v1.9.0 builds. Raise this pin together with go.mod.
       - name: Run govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
   # CLAUDE.md, the Claude Code plugin (.claude-plugin/, hooks/, skills/) and
@@ -180,7 +180,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       - run: go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2

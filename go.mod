@@ -1,6 +1,6 @@
 module github.com/fhirlint/fhirlint
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2
