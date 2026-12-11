@@ -27,26 +27,27 @@ func TestToInternalOpts_ExplicitFHIRVersion(t *testing.T) {
 
 func TestToInternalOpts_AllFields(t *testing.T) {
 	in := Options{
-		FHIRVersion:              "4.3.0",
-		Profiles:                 []string{"http://example.com/profile"},
-		IGs:                      []string{"kbv.basis#1.5.0"},
-		NoTerminologyServer:      true,
-		TerminologyServer:        "https://my-tx.example.com",
-		BestPractice:             "ignore",
-		TxCache:                  "/tmp/tx",
-		Locale:                   "de",
-		AllowExampleURLs:         true,
-		AllowInsecureTx:          true,
-		TxLog:                    "/tmp/tx.log",
-		ExpansionParameters:      "/tmp/expansion-params.json",
-		Jurisdiction:             "urn:iso:std:iso:3166#DE",
-		SnomedEdition:            "de",
-		Language:                 "de-DE",
-		DisplayIssuesAreWarnings: true,
-		POFiles:                  []string{"validator-messages-de.po"},
-		JARPath:                  "/opt/validator.jar",
-		Timeout:                  5 * time.Minute,
-		HTTPTimeout:              45 * time.Second,
+		FHIRVersion:                   "4.3.0",
+		Profiles:                      []string{"http://example.com/profile"},
+		IGs:                           []string{"kbv.basis#1.5.0"},
+		NoTerminologyServer:           true,
+		TerminologyServer:             "https://my-tx.example.com",
+		BestPractice:                  "ignore",
+		TxCache:                       "/tmp/tx",
+		Locale:                        "de",
+		AllowExampleURLs:              true,
+		AllowInsecureTx:               true,
+		TxLog:                         "/tmp/tx.log",
+		ExpansionParameters:           "/tmp/expansion-params.json",
+		Jurisdiction:                  "urn:iso:std:iso:3166#DE",
+		SnomedEdition:                 "de",
+		Language:                      "de-DE",
+		DisplayIssuesAreWarnings:      true,
+		UnknownCodeSystemsCauseErrors: true,
+		POFiles:                       []string{"validator-messages-de.po"},
+		JARPath:                       "/opt/validator.jar",
+		Timeout:                       5 * time.Minute,
+		HTTPTimeout:                   45 * time.Second,
 	}
 	out := toInternalOpts(in)
 
@@ -97,6 +98,9 @@ func TestToInternalOpts_AllFields(t *testing.T) {
 	}
 	if !out.DisplayIssuesAreWarnings {
 		t.Error("DisplayIssuesAreWarnings should be true")
+	}
+	if !out.UnknownCSCauseErrors {
+		t.Error("UnknownCodeSystemsCauseErrors should reach UnknownCSCauseErrors")
 	}
 	if len(out.POFiles) != 1 || out.POFiles[0] != "validator-messages-de.po" {
 		t.Errorf("POFiles: got %v", out.POFiles)

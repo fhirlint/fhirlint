@@ -864,3 +864,37 @@ func TestBuildArgs_ParentRelativeInputIsAbsolute(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildArgs_UnknownCSCauseErrors(t *testing.T) {
+	args := buildArgs("jar", []string{"input"}, "out", Options{FHIRVersion: "4.0.1", UnknownCSCauseErrors: true})
+	mustContain(t, args, "-unknown-codesystems-cause-errors")
+	args = buildArgs("jar", []string{"input"}, "out", Options{FHIRVersion: "4.0.1"})
+	mustNotContain(t, args, "-unknown-codesystems-cause-errors")
+}
+
+// An older JAR accepts the option and ignores it (core#2629, #424): refused,
+// never a quiet no-op. An unknown version is not evidence and passes.
+func TestCheckOptionsSupported_UnknownCSCauseErrors(t *testing.T) {
+	opts := Options{UnknownCSCauseErrors: true}
+	for _, c := range []struct {
+		version string
+		ok      bool
+	}{
+		{"6.10.4", false},
+		{"7.0.6", false},
+		{"7.0.7", true},
+		{"7.0.10", true},
+		{"", true},
+	} {
+		err := checkOptionsSupported(opts, c.version)
+		if (err == nil) != c.ok {
+			t.Errorf("%q: err = %v, want ok=%v", c.version, err, c.ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "--unknown-codesystems-cause-errors needs validator 7.0.7") {
+			t.Errorf("%q: unexpected message %v", c.version, err)
+		}
+	}
+	if err := checkOptionsSupported(Options{}, "6.10.4"); err != nil {
+		t.Errorf("without the flag an old JAR is fine, got %v", err)
+	}
+}

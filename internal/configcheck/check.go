@@ -123,6 +123,9 @@ var topLevelKeys = map[string]keySpec{
 	"overrides":                   {kind: kindOverrideList},
 	"rules":                       {kind: kindRuleList},
 	"lint":                        {kind: kindLintMap},
+
+	// Longer than every key above; in its own block so theirs keep their alignment.
+	"unknown-codesystems-cause-errors": {kind: kindBool},
 }
 
 // KnownKeys returns the set of recognized top-level fhirlint.yml keys.

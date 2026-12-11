@@ -36,6 +36,9 @@ type configCase struct {
 	// empty value means the flag alone.
 	jarArgs [][2]string
 	check   func(t *testing.T, dir string, r fakeRun)
+	// jarVersion replaces the fake JAR's default version (7.0.5), for a key
+	// that needs a newer validator.
+	jarVersion string
 }
 
 func TestFakeConfigKeysReachTheRun(t *testing.T) {
@@ -56,6 +59,9 @@ func TestFakeConfigKeysReachTheRun(t *testing.T) {
 		{name: "jurisdiction", yaml: `jurisdiction: "urn:iso:std:iso:3166#DE"`, jarArgs: [][2]string{{"-jurisdiction", "urn:iso:std:iso:3166#DE"}}},
 		{name: "allow-example-urls", yaml: "allow-example-urls: true", jarArgs: [][2]string{{"-allow-example-urls", ""}}},
 		{name: "display-issues-are-warnings", yaml: "display-issues-are-warnings: true", jarArgs: [][2]string{{"-display-issues-are-warnings", ""}}},
+		{name: "unknown-codesystems-cause-errors", yaml: "unknown-codesystems-cause-errors: true", jarVersion: "7.0.10", jarArgs: [][2]string{{"-unknown-codesystems-cause-errors", ""}}},
+		// 7.0.5 accepts the option and ignores it (#424): refused, not a quiet no-op.
+		{name: "unknown-codesystems-cause-errors on an old JAR", yaml: "unknown-codesystems-cause-errors: true", check: wantErr},
 		{name: "codesystem-size-limit", yaml: "codesystem-size-limit: 500", jarArgs: [][2]string{{"-codesystem-validation-size-limit", "500"}}},
 		{name: "max-messages", yaml: "max-messages: 10", jarArgs: [][2]string{{"-max-validation-messages", "10"}}},
 		{name: "validation-timeout", yaml: "validation-timeout: 30s", jarArgs: [][2]string{{"-validation-timeout", ""}}},
@@ -217,6 +223,9 @@ func TestFakeConfigKeysReachTheRun(t *testing.T) {
 			}
 			log := filepath.Join(t.TempDir(), "calls.jsonl")
 			prepareFake(t)
+			if tc.jarVersion != "" {
+				t.Setenv("FHIRLINT_JAR", fakeJAR(t, tc.jarVersion))
+			}
 			t.Setenv(fakeJavaLogEnv, log)
 			r := runFakeKeepEnv(t, dir, append([]string{"validate"}, args...)...)
 			if tc.check != nil {

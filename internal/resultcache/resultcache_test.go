@@ -330,6 +330,7 @@ func TestKey_OptionsThatChangeTheResult(t *testing.T) {
 		{"BestPractice", func(o *validator.Options) { o.BestPractice = "error" }},
 		{"Jurisdiction", func(o *validator.Options) { o.Jurisdiction = "urn:iso:std:iso:3166#DE" }},
 		{"DisplayIssuesAreWarnings", func(o *validator.Options) { o.DisplayIssuesAreWarnings = true }},
+		{"UnknownCSCauseErrors", func(o *validator.Options) { o.UnknownCSCauseErrors = true }},
 		{"Locale", func(o *validator.Options) { o.Locale = "de" }},
 
 		// Called arguable in #417 and decided the same way: a run with no
@@ -521,6 +522,7 @@ func TestKeyedOptions_EveryFieldHasBeenConsidered(t *testing.T) {
 		"Jurisdiction":             "keyed",
 		"SnomedEdition":            "keyed (as written: de and 11000274103 key apart, which costs a hit, not a wrong answer)",
 		"DisplayIssuesAreWarnings": "keyed",
+		"UnknownCSCauseErrors":     "keyed: turns warnings into errors",
 		"ExtraArgs":                "keyed (unsorted: passed to the JAR verbatim)",
 		"Proxy":                    "keyed",
 		"ValidationTimeout":        "keyed: returns partial results",

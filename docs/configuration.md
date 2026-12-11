@@ -113,6 +113,7 @@ The schema is **generated from the same key definitions `config check` validates
 | `--jurisdiction` | — | Jurisdiction for country-specific bindings, e.g. `urn:iso:std:iso:3166#DE` |
 | `--snomed-edition` | — (international) | SNOMED CT edition assumed where none is stated, as in a ValueSet include: a name such as `de`, `intl`, `uk`, or a module id. See [German profiles](german-profiles.md#terminology-the-german-snomed-ct-edition) |
 | `--display-issues-are-warnings` | `false` | Downgrade coded-display mismatch errors to warnings |
+| `--unknown-codesystems-cause-errors` | `false` | Report an unknown code system or version in a required binding as an error (validator 7.0.7 or newer). See [terminology](terminology.md#unknown-code-systems-in-required-bindings) |
 | `--po` | — | Load message translations from a `.po` file at runtime (repeatable) |
 | `--best-practice` | — | Best-practice constraint handling: `ignore`, `hint`, `warning`, `error` |
 | `--timeout` | `5m` | Timeout for the Java validator process |
@@ -185,6 +186,7 @@ All CLI flags have a corresponding config file key. The key is the long flag nam
 | `jurisdiction` | string | `--jurisdiction` |
 | `snomed-edition` | string | `--snomed-edition` |
 | `display-issues-are-warnings` | bool | `--display-issues-are-warnings` |
+| `unknown-codesystems-cause-errors` | bool | `--unknown-codesystems-cause-errors` |
 | `po` | list | `--po` |
 | `best-practice` | string | `--best-practice` |
 | `timeout` | string | `--timeout` |

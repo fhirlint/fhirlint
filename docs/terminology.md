@@ -103,6 +103,27 @@ fhirlint validate ./fhir/ --terminology-server http://localhost:8080/fhir --allo
 
 `fhirlint explain UNKNOWN_CODESYSTEM` says the same thing at the terminal, and every wording the validator uses for it resolves to that explanation.
 
+### Unknown code systems in required bindings
+
+`--unknown-codesystems-cause-errors` turns the validator's warning into an error where the binding is `required`:
+
+```bash
+fhirlint validate ./fhir/ --unknown-codesystems-cause-errors
+```
+
+It needs validator **7.0.7 or newer**. Earlier releases accept the option but ignore it, so the warning stays a warning ([core#2629](https://github.com/hapifhir/org.hl7.fhir.core/issues/2629)). Because a quiet no-op is what this flag exists to prevent, fhirlint refuses to run it against an older JAR.
+
+Measured with validator 7.0.10 on R4 (#424). `AllergyIntolerance.clinicalStatus` has a required binding:
+
+| The coding | With `--no-terminology-server` | With the default terminology server |
+|---|---|---|
+| an unknown system (`http://fhir.de/CodeSystem/bfarm/icd-10-gm`) | warning, **error** with the flag | no unknown-code-system finding at all, flag or not; the value-set error stands either way |
+| a known system, unknown version (`allergyintolerance-clinical` version `99.9.9`) | already an error without the flag | warning, **error** with the flag |
+
+So the flag changes whatever each mode reports as a warning. When the server's answer contains no unknown-code-system issue, there is nothing for it to raise.
+
+The flag works on **bindings**, and German profiles mostly constrain ICD-10-GM, OPS and ATC differently. ISiK's `Condition.code.coding:ICD-10-GM` slice, for one, is fixed by a pattern on `system` and has no binding, so an unchecked ICD-10-GM code there stays a warning. Required bindings on German code systems do exist: the ICD-10-GM extensions in `de.basisprofil.r4` (Diagnosesicherheit, Seitenlokalisation, Mehrfachcodierungs-Kennzeichen) and value sets from a package you didn't load. For the codes themselves, the route is still the content (above), and `--fail-on warning` makes the whole run strict.
+
 ### Validating an IG's own examples (`--package-baseline`)
 
 Point fhirlint at a package's examples and the error count is not interpretable on its own. Many IGs deliberately ship **invalid** instances to demonstrate what their invariants catch. `de.fhir.medication#2.0.0-ballot` has 563 examples and 327 of them fail — which reads as a broken package and is not.
