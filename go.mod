@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/mattn/go-isatty v0.0.24
 	github.com/muesli/termenv v0.16.0
 	github.com/spf13/cobra v1.10.2
