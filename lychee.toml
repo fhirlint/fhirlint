@@ -43,6 +43,10 @@ exclude = [
   '^https://hapi\.fhir\.org/baseR4/',
   # Not a page: the GitHub Actions OIDC issuer, used as a value.
   '^https://token\.actions\.githubusercontent\.com',
+  # Not a page: the GitHub REST API, called by curl in the CI examples. From
+  # the shared runner IPs it answers 403 once the unauthenticated rate limit
+  # is used up (#783), which says nothing about the docs.
+  '^https://api\.github\.com/',
   # Templates and elisions: ${VERSION}, $TOKEN, "…".
   '\$\{|%7B|\$[A-Za-z_]',
   '…|%E2%80%A6',
