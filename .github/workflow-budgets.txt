@@ -15,6 +15,7 @@ docker.yml               10       # 2.6m
 duration-watch.yml       5        # new; about 1m
 fuzz.yml                 20       # 5.7m on PRs; the weekly run fuzzes 10m per target
 gitlab-mirror.yml        5        # 1.5m
+goreleaser-watch.yml     5        # new; about 1m
 integration-test.yml     25       # 11.7m
 jar-monitor.yml          5        # 0.4m
 jre-watch.yml            5        # new; about 1m

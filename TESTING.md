@@ -84,6 +84,7 @@ Whether the output stays readable for the tools that consume it, and the parts t
 |---|---|---|
 | Container image: hadolint, Trivy, dockle, runs as non-root, reports its version, validates `testdata` | Dockerfile mistakes, a fixable HIGH or CRITICAL vulnerability, an image that runs as root or doesn't start | every pull request, push to `main`, weekly |
 | JRE watch ([`jre-watch.yml`](.github/workflows/jre-watch.yml), `internal/tools/jrewatch` with tests against a fake registry and Adoptium, #747) | an image whose Temurin JRE is behind the newest release, which Trivy cannot see because the JRE is not an apk package (#742) | daily |
+| GoReleaser watch ([`goreleaser-watch.yml`](.github/workflows/goreleaser-watch.yml), `internal/tools/goreleaserwatch` with tests against a fake GitHub API, #788) and `TestGoReleaserPinsMatch` (`internal/workflows`) | a release built with a GoReleaser that is behind on security fixes, which Dependabot cannot see because the version is an env value; the release and the reproducibility rebuild drifting to different GoReleaser versions | weekly; the pin test on every pull request |
 | Composite Action smoke test ([`action-test.yml`](.github/workflows/action-test.yml)) | an Action that doesn't install or run | pull requests and pushes that change `action.yml` |
 | Release archive smoke test ([`smoke-archives.yml`](.github/workflows/smoke-archives.yml), [`smoke-test.sh`](.github/scripts/smoke-test.sh), #549): each archive unpacked and run on its platform, version checked, `explain` and `config check` run, a fixture validated on Linux | an archive with a wrong binary, a missing version (`dev`) or a broken zip, noticed only by users and `self-update` | with the reproducible build; on every tag before anything is published, and the published archives must equal the tested ones |
 
@@ -111,6 +112,7 @@ Whether the output stays readable for the tools that consume it, and the parts t
 | `alias-monitor.yml`: aliases, FHIR version table, R6 sentinel | Monday | opens an issue |
 | `jar-monitor.yml`: signing key expiry, advisories | Monday | opens an issue |
 | `jre-watch.yml`: the Dockerfile's Temurin pins and the published image against Adoptium's newest release (#747) | daily | opens an issue, closes it when current |
+| `goreleaser-watch.yml`: `GORELEASER_VERSION` against the newest GoReleaser release, with the advisories in the notes of each newer one (#788) | Monday | opens an issue, closes it when current |
 | Docker image scan, govulncheck, zizmor | Monday | red run |
 | Fuzzing, 10 minutes per target | Sunday | red run, crash input as artifact |
 | `duration-watch.yml`: p90 of each workflow's longest job against `.github/workflow-budgets.txt`, with the wall time next to it (#551, #721) | Monday | opens an issue |
