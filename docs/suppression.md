@@ -75,7 +75,7 @@ This matches any issue whose location starts with `MedicationRequest.intent` —
 
 ### `pattern` — by regex match on message text
 
-Suppresses any issue whose full message text matches a regular expression. Useful when a message varies slightly across resources or validator versions and cannot be pinned to a stable `messageId`:
+Suppresses any issue whose full message text matches a regular expression. Useful when a message varies slightly across resources and cannot be pinned to a stable `messageId`:
 
 ```bash
 fhirlint validate resources/ --suppress "pattern:.*example\\.org.*"
@@ -91,6 +91,8 @@ suppress:
 Invalid regex patterns are rejected at startup with a clear error — not silently at match time.
 
 `messageId`, `constraint`, and `expression` are preferred when available — `pattern` is the right tool only when the other selectors cannot target the issue precisely enough.
+
+Message text is not stable across validator versions; message IDs are. Validator 7.0.10 and 7.0.11, for example, changed "was not found in the value set" to "is not in the value set" in a dozen terminology messages and kept every ID. A `pattern` written against the old text stops matching after the upgrade, and the finding comes back. `fhirlint upgrade-check` does not show this: it matches findings by message ID and location, so a reworded message counts as unchanged. After bumping the validator, run your suppressions against the new output, or use `messageId` in the first place.
 
 ### Optional severity filter
 
