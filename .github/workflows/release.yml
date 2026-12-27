@@ -13,7 +13,7 @@ env:
   # Exact, not a range: the smoke-tested build and the published one must come
   # from the same GoReleaser to be the same bytes (#549). Same pin as
   # reproducible-build.yml.
-  GORELEASER_VERSION: v2.20.2
+  GORELEASER_VERSION: v2.20.7
 
 jobs:
   # A tag push does not itself run the test/lint/security workflows, so this

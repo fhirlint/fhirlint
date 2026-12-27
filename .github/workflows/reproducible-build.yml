@@ -32,7 +32,7 @@ permissions: {}
 
 env:
   # Same as release.yml: a different GoReleaser can build different bytes.
-  GORELEASER_VERSION: v2.20.2
+  GORELEASER_VERSION: v2.20.7
   TAG: v0.0.0-repro
 
 jobs:

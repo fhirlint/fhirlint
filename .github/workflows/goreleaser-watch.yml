@@ -1,0 +1,68 @@
+name: GoReleaser watch
+
+# Weekly: is the GoReleaser that builds the releases behind the newest one?
+# The version is pinned exactly in an env value (#549), which Dependabot does
+# not read, so v2.20.2 stayed pinned through four security releases (#788).
+# Opens an issue (or comments on the open one) when the pin is behind, and
+# closes it once the pin is current.
+
+on:
+  schedule:
+    - cron: "30 7 * * 1" # Monday 07:30 UTC, after the JAR and registry monitors
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  watch:
+    name: GORELEASER_VERSION against the newest GoReleaser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # one API request
+    permissions:
+      contents: read
+      issues: write # report a pin that is behind
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Compare and report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          go build -o "$RUNNER_TEMP/goreleaserwatch" ./internal/tools/goreleaserwatch || exit 1
+          code=0
+          "$RUNNER_TEMP/goreleaserwatch" > report.md || code=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          title="GoReleaser pin behind the newest release"
+          existing=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // ""')
+          if [ "$code" = 0 ]; then
+            echo "The GoReleaser pin is current."
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --repo "$REPO" --body "$(printf '%s\n\n%s\n' "Resolved: GORELEASER_VERSION is the newest GoReleaser release. Closing." "$(cat report.md)")"
+              gh issue close "$existing" --repo "$REPO"
+            fi
+            exit 0
+          fi
+          # 3 is "behind"; anything else means the lookup failed, which is not
+          # a finding (#736).
+          if [ "$code" != 3 ]; then
+            echo "::error::the GoReleaser watch failed (exit $code)"
+            exit "$code"
+          fi
+          body=$(printf '%s\n\n%s\n' "The GoReleaser that builds fhirlint's releases is behind. Bump \`GORELEASER_VERSION\` in \`release.yml\` and \`reproducible-build.yml\` together (TestGoReleaserPinsMatch checks they agree), read the release notes for changes to archives and the cask, and let the reproducible build run on the pull request." "$(cat report.md)")
+          labels=(--label github_actions --label dependencies)
+          if grep -q 'GHSA-' report.md; then
+            labels+=(--label security)
+          fi
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" "${labels[@]}" --body "$body"
+          fi

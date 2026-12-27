@@ -131,3 +131,30 @@ func TestWorkflowBudgets(t *testing.T) {
 		t.Errorf(".github/workflow-budgets.txt has budgets for workflows that don't exist: %v", stale)
 	}
 }
+
+// The smoke-tested release build, the published one and the reproducibility
+// rebuild must come from the same GoReleaser, or "reproducible" compares two
+// different tools (#549). The version is pinned in two files, and
+// goreleaserwatch reads only one of them (#788).
+func TestGoReleaserPinsMatch(t *testing.T) {
+	pins := map[string]string{}
+	for _, file := range []string{"release.yml", "reproducible-build.yml"} {
+		data, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", file)) //nolint:gosec // G304: the repository's own workflow files
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w struct {
+			Env map[string]string `yaml:"env"`
+		}
+		if err := yaml.Unmarshal(data, &w); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if w.Env["GORELEASER_VERSION"] == "" {
+			t.Fatalf("%s: no top-level env GORELEASER_VERSION", file)
+		}
+		pins[file] = w.Env["GORELEASER_VERSION"]
+	}
+	if pins["release.yml"] != pins["reproducible-build.yml"] {
+		t.Errorf("GORELEASER_VERSION differs: release.yml %s, reproducible-build.yml %s", pins["release.yml"], pins["reproducible-build.yml"])
+	}
+}
