@@ -143,23 +143,49 @@ has its own alias.
 
 ```bash
 fhirlint validate observation.json --profile mii
-
-# Equivalent
-fhirlint validate observation.json \
-  --ig de.medizininformatikinitiative.kerndatensatz.person#2025.0.1 \
-  --ig de.medizininformatikinitiative.kerndatensatz.fall#2025.0.1 \
-  --ig de.medizininformatikinitiative.kerndatensatz.diagnose#2025.0.1 \
-  --ig de.medizininformatikinitiative.kerndatensatz.prozedur#2025.0.1 \
-  --ig de.medizininformatikinitiative.kerndatensatz.laborbefund#2026.0.3 \
-  --ig de.medizininformatikinitiative.kerndatensatz.medikation#2026.0.1
 ```
 
-The modules are not released together: person, fall, diagnose and prozedur are
-on the 2025 train and depend on `kerndatensatz.meta` 2025.0.x, while
-laborbefund and medikation are on the 2026 train and depend on meta 2026.0.x.
-Loading `mii` therefore pulls both versions of the meta package. The validator
-accepts that, but if your project needs one coherent train, name the modules you
-need rather than using the aggregate.
+`mii` loads the 16 module packages listed in the alias table above, all on the
+2026 train, which share `kerndatensatz.base` 2026.0.x, `kerndatensatz.meta`
+2026.0.x and `de.basisprofil.r4` 1.5.x. (mikrobiologie is the exception: its
+last final before 2027 is 2025.0.2, which brings laborbefund 2025.0.2 with it,
+[#794](https://github.com/fhirlint/fhirlint/issues/794).)
+
+#### The 2027 train
+
+Since December 2026, seven modules have a 2027 final: base, bildgebung,
+dokument, laborbefund, medikation, mikrobiologie and studie. The other nine are
+still on 2026. The `mii` aliases stay on 2026 until every module has a 2027
+final that loads, and then move together, for two reasons:
+
+- **Mixing trains changes findings.** A 2027 module needs `kerndatensatz.meta`
+  2027 and `de.basisprofil.r4` 1.6.0. Next to a 2026 module, the run loads two
+  versions of each, with the same canonical URLs. Validating medikation's own
+  2027 examples, medikation 2027 together with onkologie 2026 reports two
+  warnings that medikation 2027 alone does not.
+- **Five of the seven don't load from the public registries.**
+  `kerndatensatz.base#2027.0.0` depends on
+  `kbv.all.terminology.allergyintolerance#1.0.0` and
+  `bfarm.terminologien.icdo3#2019.0.0`, which only the
+  [BfArM terminology server](https://terminologien.bfarm.de) distributes, after
+  you accept its download conditions. Without them in the package cache, the
+  validator stops with `Unable to resolve package id`. laborbefund,
+  mikrobiologie, bildgebung and dokument 2027 depend on base 2027.
+
+To validate against a 2027 module now, name it with `--ig`:
+
+```bash
+# Loads from the public registries
+fhirlint validate medication.json \
+  --ig de.medizininformatikinitiative.kerndatensatz.medikation#2027.0.0
+```
+
+base, laborbefund, mikrobiologie, bildgebung and dokument 2027 additionally
+need the two packages in the FHIR package cache
+(`~/.fhir/packages/<name>#<version>/`) before the run. That is how the MII's
+own CI builds them: it downloads them from the BfArM terminology server first.
+Their conditions do not allow redistribution, so don't commit them or upload
+the cache as a CI artifact. fhirlint has not been tested with them.
 
 ### Validate a specific MII module
 

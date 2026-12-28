@@ -62,6 +62,22 @@ var Aliases = map[string][]string{
 	// untagged-newer. Revisit when the MII tags a 2027 final; the ballot itself
 	// is not the event.
 	//
+	// The 2027 train started arriving in December 2026, and not as a whole:
+	// base, bildgebung, dokument, laborbefund, medikation, mikrobiologie and
+	// studie tag a 2027 final, the other nine are still on 2026. None of the
+	// pins below moves until all of them can, and the set and the module
+	// aliases move together (TestMIISetTrain, #789). A 2027 module next to a
+	// 2026 one loads two versions of meta and de.basisprofil.r4, and the
+	// findings change.
+	//
+	// Five of the seven cannot load at all yet. kerndatensatz.base 2027.0.0
+	// depends on kbv.all.terminology.allergyintolerance#1.0.0 and
+	// bfarm.terminologien.icdo3#2019.0.0, which only the BfArM terminology
+	// server (ZTS) distributes, behind download conditions; the validator stops
+	// with "Unable to resolve package id". laborbefund, mikrobiologie,
+	// bildgebung and dokument 2027 depend on base 2027. heldMIIReleases in the
+	// registry test records this and fails once the packages are public.
+	//
 	// dokument, mtb, pros and seltene joined in #453. None of them is in the
 	// registry catalog, which is why TestMIISetCoversTheCatalogedModules never
 	// asked for them; they turned up in the IG set the MII's own validator

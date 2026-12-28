@@ -16,6 +16,8 @@ package profiles_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -27,6 +29,7 @@ import (
 	"github.com/fhirlint/fhirlint/internal/profiles"
 	"github.com/fhirlint/fhirlint/internal/registry"
 	"net/http"
+	"strconv"
 )
 
 // auditTimeout bounds the whole sweep. igaudit gives each request five seconds
@@ -109,6 +112,14 @@ func TestAliasesUpToDate(t *testing.T) {
 
 	for _, p := range packages {
 		switch {
+		case p.Outdated && heldMIIReleases[p.Name+"#"+p.Latest] != nil:
+			t.Logf("alias %s → %s: registry latest %s is held back, it depends on %s, which no public registry serves (TestMIIHoldsStillApply)",
+				named(byID, p.ID), p.ID, p.Latest, strings.Join(heldMIIReleases[p.Name+"#"+p.Latest], " and "))
+		case p.Outdated && strings.HasPrefix(p.Name, miiModulePrefix) && nextMIITrain(p):
+			// The MII aliases move train by train, the set and the module
+			// aliases together, not module by module (TestMIISetTrain, #789).
+			t.Logf("alias %s → %s: registry latest %s is on a newer train; the MII aliases wait for the whole train (TestMIISetTrain)",
+				named(byID, p.ID), p.ID, p.Latest)
 		case p.Outdated:
 			t.Errorf("alias %s → %s: registry latest is %s", named(byID, p.ID), p.ID, p.Latest)
 		case p.Differs:
@@ -244,6 +255,176 @@ func publishedMIIModules() ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// miiTrain is the release train of an MII version: the year it starts with,
+// 2026 for 2026.0.3. The MII releases the Kerndatensatz yearly, and within a
+// train the modules depend on each other's 2026.0.x; across trains they don't
+// (#789).
+func miiTrain(version string) (int, bool) {
+	year, _, ok := strings.Cut(version, ".")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(year)
+	if err != nil || n < 2000 {
+		return 0, false
+	}
+	return n, true
+}
+
+// nextMIITrain reports whether the registry's latest final is on a newer train
+// than the pin, rather than a newer release of the same train.
+func nextMIITrain(p igaudit.PackageReport) bool {
+	pin, ok1 := miiTrain(p.Version)
+	latest, ok2 := miiTrain(p.Latest)
+	return ok1 && ok2 && latest > pin
+}
+
+// TestMIISetTrain keeps the MII aliases on one release train (#789).
+//
+// The modules do not move to a new train together. In December 2026 seven of
+// them had a 2027 final while the rest were still on 2026, pinning
+// kerndatensatz.base and .meta 2026.0.x and de.basisprofil.r4 1.5.x; the 2027
+// finals need base and meta 2027 and basisprofil 1.6.0. Moving the module
+// aliases one by one would make `--profile mii-base --profile mii-medikation`
+// load both trains: two versions of meta and basisprofil, with the same
+// canonical URLs. That is measurable: medikation 2027 together with
+// onkologie 2026 reported two warnings on medikation's own examples that
+// medikation 2027 alone does not ("Resolved system http://fhir.de/CodeSystem/ask,
+// but the definition doesn't include any codes").
+//
+// So the set and the module aliases stay on the train of the set's
+// kerndatensatz.base pin until every module has a final on a newer one that
+// loads, and move together then. TestAliases_ModuleAliasesMatchAggregate keeps
+// them equal. This fails when that day comes, and logs the modules still
+// waiting until then. A module that never gets a final on the new train keeps
+// the aliases where they are; that is a decision to take by hand, by dropping
+// it from the set or staying behind.
+//
+// The limit: with dist-tags.latest on the new train, a later patch on the old
+// one (a 2026.0.4 after 2027.0.0) is not seen here.
+func TestMIISetTrain(t *testing.T) {
+	set := profiles.Resolve("mii")
+	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
+	defer cancel()
+	report := igaudit.Audit(ctx, igaudit.NewClient(), set)
+	if report.Errors() == len(report.Packages) {
+		t.Skipf("registry unreachable: none of the %d mii packages could be checked", len(set))
+	}
+
+	setTrain := 0
+	for _, p := range report.Packages {
+		if p.Name == miiModulePrefix+"base" {
+			setTrain, _ = miiTrain(p.Version)
+		}
+	}
+	if setTrain == 0 {
+		t.Fatal("the mii set pins no kerndatensatz.base with a train version")
+	}
+
+	// The newest train each module has a tagged final on. A pre-release tag
+	// says nothing about finals, so the pin's own train stands for it, and so
+	// does a held release, which nobody can load.
+	next := 0
+	var moved, waiting, off []string
+	for _, p := range report.Packages {
+		if p.Error != "" {
+			t.Errorf("could not check %s: %s", p.ID, p.Error)
+			continue
+		}
+		pin, ok := miiTrain(p.Version)
+		if !ok {
+			t.Errorf("%s: %q is not a train version", p.ID, p.Version)
+			continue
+		}
+		if pin != setTrain {
+			off = append(off, p.ID)
+		}
+		have := pin
+		held := heldMIIReleases[p.Name+"#"+p.Latest] != nil
+		if latest, ok := miiTrain(p.Latest); ok && !p.LatestIsPreRelease && !held && latest > have {
+			have = latest
+		}
+		if next == 0 || have < next {
+			next = have
+		}
+		switch {
+		case have > setTrain:
+			moved = append(moved, fmt.Sprintf("%s (%s)", strings.TrimPrefix(p.Name, miiModulePrefix), p.Latest))
+		case held:
+			waiting = append(waiting, strings.TrimPrefix(p.Name, miiModulePrefix)+" (held)")
+		default:
+			waiting = append(waiting, strings.TrimPrefix(p.Name, miiModulePrefix))
+		}
+	}
+	if len(off) > 0 {
+		t.Logf("pinned off the set's %d train: %s", setTrain, strings.Join(off, ", "))
+	}
+	if next > setTrain {
+		t.Errorf("every module in the mii set has a final on the %d train or later; move the set from %d", next, setTrain)
+		return
+	}
+	if len(moved) > 0 {
+		t.Logf("the mii set stays on %d: %d module(s) have a newer train (%s), %d have not (%s)",
+			setTrain, len(moved), strings.Join(moved, ", "), len(waiting), strings.Join(waiting, ", "))
+	}
+}
+
+// ztsOnly are packages the MII 2027 train depends on that only the BfArM
+// Zentraler Terminologieserver distributes, behind accepted download
+// conditions and without the right to redistribute. kerndatensatz.base
+// 2027.0.0 lists both ("Only on the BfArM ZTS; installed in CI by
+// .github/actions/zts-packages", its sushi-config.yaml). The validator looks
+// for them on packages2.fhir.org and packages.fhir.org, finds neither, and
+// stops: "Unable to resolve package id kbv.all.terminology.allergyintolerance#1.0.0"
+// (#789).
+var ztsOnly = []string{
+	"kbv.all.terminology.allergyintolerance#1.0.0",
+	"bfarm.terminologien.icdo3#2019.0.0",
+}
+
+// heldMIIReleases are the latest finals an alias deliberately does not move
+// to, with what blocks them. An alias that cannot load on a cold package cache
+// is worse than one a train behind, and a held release cannot count toward
+// moving the train (TestMIISetTrain).
+//
+// The hold names one release, so it expires by itself: a newer final, say a
+// base 2027.0.1 that drops the ZTS dependencies, is reported as outdated
+// again. TestMIIHoldsStillApply fails once a public registry serves the
+// blocking packages.
+var heldMIIReleases = map[string][]string{
+	miiModulePrefix + "base#2027.0.0": ztsOnly,
+	// The other four depend on base 2027.0.0.
+	miiModulePrefix + "laborbefund#2027.0.1":   ztsOnly,
+	miiModulePrefix + "mikrobiologie#2027.0.0": ztsOnly,
+	miiModulePrefix + "bildgebung#2027.0.0":    ztsOnly,
+	miiModulePrefix + "dokument#2027.0.1":      ztsOnly,
+}
+
+// TestMIIHoldsStillApply fails when a package that holds an alias back is
+// served after all, so the hold is lifted rather than forgotten.
+func TestMIIHoldsStillApply(t *testing.T) {
+	blockers := map[string]bool{}
+	for _, pkgs := range heldMIIReleases {
+		for _, pkg := range pkgs {
+			blockers[pkg] = true
+		}
+	}
+	ids := slices.Sorted(maps.Keys(blockers))
+	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
+	defer cancel()
+	report := igaudit.Audit(ctx, igaudit.NewClient(), ids)
+	for _, p := range report.Packages {
+		switch {
+		case p.NotFound:
+			t.Logf("%s: still on no public registry, the holds stand", p.ID)
+		case p.Error != "":
+			t.Logf("could not check %s: %s", p.ID, p.Error)
+		default:
+			t.Errorf("%s is now on a public registry: lift the holds in heldMIIReleases that name it, and validate the held releases before bumping", p.ID)
+		}
+	}
 }
 
 // supersededMIIModules are packages upstream replaced. They stay in the
