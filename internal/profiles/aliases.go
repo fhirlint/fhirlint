@@ -47,9 +47,17 @@ var Aliases = map[string][]string{
 	// their profiles moved wholesale into kerndatensatz.base for the 2026 train
 	// ("Basismodule Person, Diagnose, Prozedur, Fall v2026+"). The ten profiles
 	// in base are exactly the four modules' ten. The 2026 modules already
-	// depend on base rather than on them, so the set now sits on one train and
-	// pulls one version of kerndatensatz.meta — the split documented here
-	// before #398 was a supersession mistaken for a release-train difference.
+	// depend on base rather than on them, so the pins sit on one train — the
+	// split documented here before #398 was a supersession mistaken for a
+	// release-train difference.
+	//
+	// The packages they pull in do not, entirely (#794). mikrobiologie has no
+	// 2026 final, and 2025.0.2 depends on laborbefund 2025.0.2, which brings
+	// meta 2025.0.0 and IPS 1.1.0. mtb 2026.0.1 depends on patho 2026.0.0,
+	// which depends on diagnose 2025.0.1 and so meta 2025.0.3. Both are
+	// upstream's own dependencies. With and without mikrobiologie the findings
+	// on laborbefund's and mikrobiologie's examples were identical, so it stays
+	// in the set; offTrainMIIPins in the registry test records it.
 	//
 	// Versions follow dist-tags.latest, with the pre-release clause on Aliases
 	// doing the work here: since September 2026 the twelve modules above tag a
