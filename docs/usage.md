@@ -566,9 +566,11 @@ packages, and the `mii-*` aliases name them individually.
 Alias versions follow the registry's `dist-tags.latest` rather than the highest
 number it serves, because publishing a package and blessing it are separate acts.
 When that tag points at a *pre-release*, the pin does not follow it: a ballot is a
-draft for comment, and an alias is a default. As of September 2026 all twelve MII
-modules tag a `2027.0.0-ballot*` version, so every `mii` pin is deliberately the
-last final release rather than what the registry currently calls latest.
+draft for comment, and an alias is a default. The MII aliases add one rule: they
+move train by train. As of December 2026, seven modules tag a 2027 final and nine
+are still on 2026 or a 2027 ballot, so every `mii` pin stays on the 2026 train
+until the whole Kerndatensatz can move (see
+[the 2027 train](german-profiles.md#the-2027-train)).
 `fhirlint audit` reports this as `registry latest is a pre-release` instead of
 calling the pin outdated — see [auditing the toolchain](toolchain.md#auditing-the-toolchain).
 
