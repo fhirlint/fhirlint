@@ -25,7 +25,9 @@ var notFoundIDs = map[string]bool{
 	"VALIDATION_VAL_PROFILE_UNKNOWN_ERROR_NETWORK":                  true,
 	"VALIDATION_VAL_PROFILE_UNKNOWN_NOT_POLICY":                     true,
 	"Unable_to_locate_the_profile__in_order_to_validate_against_it": true,
-	"VALIDATION_VAL_GLOBAL_PROFILE_UNKNOWN":                         true,
+	// Gone from 7.0.11, which ignores ImplementationGuide.global; the 6.x
+	// line and 7.0.10 still send it.
+	"VALIDATION_VAL_GLOBAL_PROFILE_UNKNOWN": true,
 	// Extensions.
 	"Extension_EXT_Unknown":         true,
 	"Extension_EXT_Unknown_NotHere": true,
