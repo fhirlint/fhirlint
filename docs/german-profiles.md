@@ -145,11 +145,22 @@ has its own alias.
 fhirlint validate observation.json --profile mii
 ```
 
-`mii` loads the 16 module packages listed in the alias table above, all on the
-2026 train, which share `kerndatensatz.base` 2026.0.x, `kerndatensatz.meta`
-2026.0.x and `de.basisprofil.r4` 1.5.x. (mikrobiologie is the exception: its
-last final before 2027 is 2025.0.2, which brings laborbefund 2025.0.2 with it,
-[#794](https://github.com/fhirlint/fhirlint/issues/794).)
+`mii` loads the 16 module packages listed in the alias table above. All but
+one are on the 2026 train, which shares `kerndatensatz.base` 2026.0.x,
+`kerndatensatz.meta` 2026.0.x and `de.basisprofil.r4` 1.5.x.
+
+Two upstream dependencies reach back to the 2025 train:
+
+- mikrobiologie has no 2026 final. Its 2025.0.2 brings laborbefund 2025.0.2,
+  meta 2025.0.0 and IPS 1.1.0, next to the set's laborbefund 2026.0.3.
+- mtb 2026.0.1 depends on patho 2026.0.0, which depends on diagnose 2025.0.1 and
+  so meta 2025.0.3.
+
+The run loads both versions. On laborbefund's and mikrobiologie's own examples
+that changed no finding: `mii`, `mii` without mikrobiologie and each module
+alone reported the same (validator 7.0.11, December 2026,
+[#794](https://github.com/fhirlint/fhirlint/issues/794)). If your data depends
+on exactly one version, name the modules you need with `--ig` instead.
 
 #### The 2027 train
 

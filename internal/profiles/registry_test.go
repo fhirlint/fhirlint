@@ -358,8 +358,12 @@ func TestMIISetTrain(t *testing.T) {
 			waiting = append(waiting, strings.TrimPrefix(p.Name, miiModulePrefix))
 		}
 	}
-	if len(off) > 0 {
-		t.Logf("pinned off the set's %d train: %s", setTrain, strings.Join(off, ", "))
+	for _, id := range off {
+		if why := offTrainMIIPins[id]; why != "" {
+			t.Logf("%s is pinned off the set's %d train on purpose: %s", id, setTrain, why)
+		} else {
+			t.Errorf("%s is pinned off the set's %d train: move it onto the train, or record why in offTrainMIIPins (#794)", id, setTrain)
+		}
 	}
 	if next > setTrain {
 		t.Errorf("every module in the mii set has a final on the %d train or later; move the set from %d", next, setTrain)
@@ -369,6 +373,15 @@ func TestMIISetTrain(t *testing.T) {
 		t.Logf("the mii set stays on %d: %d module(s) have a newer train (%s), %d have not (%s)",
 			setTrain, len(moved), strings.Join(moved, ", "), len(waiting), strings.Join(waiting, ", "))
 	}
+}
+
+// offTrainMIIPins are set members deliberately pinned to another train than
+// the set's, with the reason. Keyed by the exact pin, so bumping it drops the
+// exception (#794).
+var offTrainMIIPins = map[string]string{
+	miiModulePrefix + "mikrobiologie#2025.0.2": "its last final before 2027; there is no 2026 final. " +
+		"It brings laborbefund 2025.0.2, meta 2025.0.0 and IPS 1.1.0 into the set next to laborbefund 2026.0.3, " +
+		"which changed none of the findings on laborbefund's and mikrobiologie's own examples (validator 7.0.11, December 2026)",
 }
 
 // ztsOnly are packages the MII 2027 train depends on that only the BfArM
